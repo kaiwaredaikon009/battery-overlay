@@ -2,35 +2,43 @@
 #SingleInstance Force
 Persistent
 
-; 画面右下に電池残量を小さく常時表示する (タスクバー自動隠し用)
+; 画面右下に電池残量を常時表示する (タスクバー自動隠し用) - 文字版
 ; 終了: 通知領域の AutoHotkey アイコンを右クリック → Exit
 
-INTERVAL_MS := 30000   ; 更新間隔
-OPACITY     := 170     ; 0-255 (小さいほど薄い)
-LOW_PCT     := 20      ; これ以下で赤字
+; ---- 設定 ------------------------------------------------------------
+SCALE       := 1        ; 大きさの倍率 (1 = 標準、2 = 縦横2倍)
+OPACITY     := 170      ; 不透明度 0-255 (小さいほど薄い、255 で透過なし)
+MARK_ON     := "AC"     ; "+" を出す条件: "AC" = ACアダプタ接続中 / "CHARGING" = 実際に充電している間だけ
+LOW_PCT     := 20       ; これ以下で赤字にする残量 % (電池駆動時のみ)
+INTERVAL_MS := 30000    ; 更新間隔 (ミリ秒)
+; ----------------------------------------------------------------------
 
 ; +E0x20 = クリック透過 (下のウィンドウをそのまま操作できる)
 g := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x20")
 g.BackColor := "000000"
-g.MarginX := 4
+g.MarginX := Round(4 * SCALE)
 g.MarginY := 0
-g.SetFont("s9 cFFFFFF", "Segoe UI")
-txt := g.AddText("w40 Right", "--%")
+g.SetFont("s" Round(9 * SCALE) " cFFFFFF", "Segoe UI")
+txt := g.AddText("w" Round(40 * SCALE) " Right", "--%")
 g.Show("NoActivate x0 y0")
-WinSetTransparent(OPACITY, g)
+WinSetTransparent(Min(255, Max(0, OPACITY)), g)
 
 Update()
 SetTimer(Update, INTERVAL_MS)
 
 Update() {
-    ; SYSTEM_POWER_STATUS: [0]=ACLineStatus, [2]=BatteryLifePercent (255=不明)
+    ; SYSTEM_POWER_STATUS: [0]=ACLineStatus, [1]=BatteryFlag (8=充電中), [2]=BatteryLifePercent (255=不明)
     sps := Buffer(12, 0)
     DllCall("GetSystemPowerStatus", "Ptr", sps)
-    ac  := NumGet(sps, 0, "UChar")
-    pct := NumGet(sps, 2, "UChar")
+    ac   := NumGet(sps, 0, "UChar")
+    flag := NumGet(sps, 1, "UChar")
+    pct  := NumGet(sps, 2, "UChar")
+
+    charging := (flag != 255) && (flag & 8)
+    mark := (MARK_ON = "CHARGING") ? charging : (ac = 1)
 
     txt.SetFont((pct <= LOW_PCT && ac != 1) ? "cFF5555" : "cFFFFFF")
-    txt.Text := (ac = 1 ? "+" : "") . (pct = 255 ? "--" : pct) . "%"
+    txt.Text := (mark ? "+" : "") . (pct = 255 ? "--" : pct) . "%"
 
     ; 解像度変更や他の最前面ウィンドウに備えて、位置と最前面を毎回かけ直す
     WinGetPos(,, &w, &h, g)
